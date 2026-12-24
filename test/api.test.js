@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,unlinkSync,rmdirSync} from 'node:fs';
+import {readFileSync,mkdtempSync,unlinkSync,rmdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
 import {DatabaseSync} from 'node:sqlite';
-import {orders,seed,pending,first} from '../docs/sample.js';
+import {orders,seed,pending,first,extra} from '../docs/sample.js';
 import {DataError} from '../docs/engine.js';
 import {Ledger} from '../api/ledger.js';
 import {service} from '../api/server.js';
+import {walkthrough} from '../api/walkthrough.js';
+import {initial,project} from '../docs/state.js';
 
 function local(t){
   const dir=mkdtempSync(join(tmpdir(),'bills-test-'));
@@ -123,4 +125,39 @@ test('invalid, oversized and structurally incorrect requests do not advance vers
   assert.equal((await post('a','x'.repeat(40000))).status,413);
   assert.equal((await post('a',{...pending,unknown:1})).status,422);
   assert.equal((await get()).headers.get('etag'),'"16"');
+});
+
+test('the manual entry, HTTP walkthrough and posted view agree on stock as well as money',async()=>{
+  const instructions=readFileSync(new URL('../API.md',import.meta.url),'utf8');
+  const manual=instructions.match(/--data '(\{[^\r\n]+\})'/);
+  assert.ok(manual,'The manual request needs a JSON body.');
+  const result=await walkthrough();
+  const panel=project({...initial,mode:'posted'});
+  assert.deepEqual(result.receipt,JSON.parse(manual[1]));
+  assert.deepEqual(result.receipt,panel.report.rows.at(-1).doc);
+  assert.deepEqual(result.after,panel.totals);
+  assert.deepEqual(result.states,[201,200,412,409]);
+  for(const row of panel.report.positions.filter(x=>x.po===result.receipt.po)){
+    assert.equal(result.unassigned.after[row.sku],row.received-row.allocated);
+  }
+});
+
+test('SQL distinguishes two receipts with the same invoice total in separate clean batches',t=>{
+  const scenarios=[
+    [extra('E-032',19),1428100,39,20,'hold'],
+    [extra('E-032',20),1824975,0,15,'ready'],
+    [pending,1824975,20,25,'ready']
+  ];
+  for(const [entry,cents,labels,tape,status] of scenarios){
+    const file=local(t),ledger=new Ledger(file),db=new DatabaseSync(file,{readOnly:true});
+    try{
+      ledger.append('ensayo1',16,entry);
+      const report=ledger.snapshot();
+      assert.equal(report.summary.cents.MXN,cents);
+      const free=db.prepare("SELECT sku, received-allocated AS qty FROM balances WHERE po='OC-421'").all();
+      assert.deepEqual(Object.fromEntries(free.map(r=>[r.sku,r.qty])),{'ET-11':labels,'CT-08':tape});
+      assert.equal(db.prepare("SELECT status FROM decisions WHERE seq=5").get().status,status);
+      assert.equal(db.prepare('SELECT count(*) n FROM problems').get().n,0);
+    }finally{db.close();ledger.close();}
+  }
 });

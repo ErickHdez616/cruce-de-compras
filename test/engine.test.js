@@ -115,3 +115,13 @@ test('currency totals stay separate',()=>{
 test('unsafe aggregate is refused',()=>{
   assert.throws(()=>summary({rows:Array(250).fill({status:'ready',doc:{kind:'invoice',currency:'MXN',net:40000000000000}})}),DataError);
 });
+
+test('an invoice has one net header and a unit price on each line',()=>{
+  const bill=structuredClone(seed[4]);
+  assert.equal(bill.net,40*9650+5*2175);
+  assert.equal(normalize(bill).net,396875);
+  const lineNet=edit(bill,d=>{d.lines[0].net=d.net;delete d.net;});
+  const headerPrice=edit(bill,d=>{d.price=d.lines[0].price;delete d.lines[0].price;});
+  const partial=edit(bill,d=>{delete d.lines[1].price;});
+  for(const doc of [lineNet,headerPrice,partial])assert.throws(()=>normalize(doc),DataError);
+});

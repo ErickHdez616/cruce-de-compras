@@ -57,3 +57,33 @@ test('bad values cannot create a hidden selection or a fake receipt',()=>{
     {type:'mode',value:'err'},{type:'other'}])
     assert.throws(()=>transition(initial,command),RangeError);
 });
+
+test('all 640 filter states expose the expected invoices across 4,160 selections',()=>{
+  let filters=0,selections=0;
+  for(let quantity=1;quantity<=40;quantity++){
+    const original=transition(initial,{type:'quantity',value:quantity});
+    const posted=transition(original,{type:'mode',value:'posted'});
+    const replay=transition(posted,{type:'mode',value:'replay'});
+    const conflict=transition(posted,{type:'mode',value:'conflict'});
+    for(const state of [original,posted,replay,conflict]){
+      const enough=(state===posted||state===replay)&&quantity>=20;
+      const ready=enough?[4,5,8,12,16]:[4,8,12,16];
+      const all=Array.from({length:13},(_,i)=>i+4);
+      const hold=all.filter(seq=>!ready.includes(seq)&&seq!==7);
+      for(const [filter,expected] of Object.entries({all,ready,hold,repeat:[7]})){
+        const filtered=transition(state,{type:'filter',value:filter});
+        const view=project(filtered);
+        assert.deepEqual(view.visible.map(r=>r.seq),expected);
+        assert.equal(view.totals.cents.MXN,enough?1824975:1428100);
+        filters++;
+        for(const seq of expected){
+          const selected=transition(filtered,{type:'select',value:seq});
+          assert.deepEqual(selected,{...filtered,seq});
+          assert.equal(project(selected).active.seq,seq);
+          selections++;
+        }
+      }
+    }
+  }
+  assert.deepEqual({filters,selections},{filters:640,selections:4160});
+});

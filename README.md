@@ -29,6 +29,8 @@ Armé tres órdenes ficticias con cinco artículos, tres entradas iniciales y tr
 | Misma entrega repetida | 5 | 7 | 1 | 18,249.75 |
 | Dos cantidades con el mismo folio de entrada | 4 | 8 | 1 | 14,281.00 |
 
+**Un paquete desbloquea los dos renglones de F-302.** Al sumar 19 quedan libres 39 paquetes y 20 piezas de cinta. La factura pide 40 paquetes y cinco piezas. Al recibir 20, pasa completa y quedan libres cero paquetes y 15 piezas de cinta. El cambio de 3,968.75 MXN sale de 40 × 96.50 más 5 × 21.75.
+
 Los importes describen qué documentos pasan a revisión final. Sin pagos, ahorros supuestos, facturación fiscal o información de clientes. Desarrollé el ejercicio con asistencia de IA. Las reglas contables de la práctica son explícitas y el resultado no depende de un modelo.
 
 ## Qué construí
@@ -40,26 +42,35 @@ Los importes describen qué documentos pasan a revisión final. Sin pagos, ahorr
 
 ## Repetir las pruebas
 
-Probado con Node.js 22.14.0. En esta versión `node:sqlite` muestra un aviso experimental. El navegador solo necesita los archivos ya publicados en `docs`. Las dependencias de desarrollo sirven para generar HTML y ejecutar sus pruebas.
+Desde la raíz del proyecto, con Node.js 22.14.0, se pueden ejecutar estas dos comprobaciones sin instalar paquetes. En esa versión, `node:sqlite` muestra un aviso experimental. El recorrido HTTP usa una base en memoria y un puerto local libre que se cierra al terminar.
 
 ```sh
-npm ci --ignore-scripts --no-audit --no-fund
-npm run build
-npm test
-npm run verify
+node verify.js
 node api/walkthrough.js
 ```
 
-Para servir la página localmente con Python 3, usa `python -m http.server 8000 --bind 127.0.0.1 --directory docs` y abre `http://127.0.0.1:8000/`.
+Para la suite completa hacen falta las dependencias de desarrollo. En una copia nueva instálalas una vez con el primer comando. Si ya están instaladas, basta con `npm test`.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
+```
+
+La suite compara el HTML generado en memoria con el archivo incluido. Usa `npm run build` solo para regenerar `docs/index.html` al modificar la plantilla. `npm run verify` equivale a `node verify.js`.
+
+Para servir la página ya incluida con Python 3, usa `python -m http.server 8000 --bind 127.0.0.1 --directory docs` y abre `http://127.0.0.1:8000/`. Detén el servidor con Ctrl+C al terminar.
 
 | Comprobación | Qué observé |
 | --- | --- |
-| 40 pruebas automatizadas | Validación, interfaz, transacciones, concurrencia, persistencia y errores HTTP |
-| 10,125 cruces con un segundo modelo | Comparé la capacidad disponible contra fichas individuales que representan existencias |
-| 160 escenarios de pantalla | Barrí las 40 cantidades en cuatro estados, incluida la frontera de 19 a 20 |
-| 500 reintentos de la misma petición | Un solo registro agregado al lote |
+| 44 pruebas automatizadas | Las 40 originales y cuatro comprobaciones adicionales de filtros, contrato y concordancia de saldos |
+| 10,125 cruces contra un simulador de existencias | En [verify.js](verify.js) comparé dos facturas con fichas individuales para 15 entregas posibles, 15 cantidades por factura y tres precios de la segunda |
+| 160 combinaciones de cantidad y estado en la lógica de la vista | `project` comprueba el estado de F-302 y el total para 40 cantidades y cuatro estados |
+| 640 combinaciones con filtro y 4,160 selecciones | En [las pruebas de la vista](test/web.test.js) recorrí los cuatro filtros de cada combinación y seleccioné cada factura visible, sin abrir un navegador |
+| 500 reintentos de la misma petición | La primera petición añadió una fila. Los 500 reintentos devolvieron la misma secuencia sin añadir más filas |
 | Dos escrituras simultáneas con la misma versión | Una creó una entrada y la otra recibió 412 |
 | Fallo simulado al escribir las decisiones | La transacción volvió a la versión anterior y la misma clave se pudo reintentar |
+
+Los 500 reintentos usan otro lote limpio con una entrada de 40 paquetes y 10 piezas. En el [ejemplo manual y automático](API.md) entran solo 20 paquetes. El neto conciliado es el mismo. Las existencias libres son distintas y se verifican por separado.
 
 Al revisar la pantalla corregí una barra que se veía parcialmente llena cuando sobraban unidades. Ahora expresa la proporción cubierta de lo solicitado. La prueba usa 20 unidades libres frente a cinco solicitadas y debe mostrar cobertura completa.
 
