@@ -1,0 +1,19 @@
+{
+  "name": "cruce-de-compras",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "build": "node src/render.js",
+    "verify": "node verify.js",
+    "serve": "node api/server.js"
+  },
+  "devDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
