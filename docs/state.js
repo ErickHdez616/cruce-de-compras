@@ -4,8 +4,8 @@ import {orders,seed,extra} from './sample.js';
 export const initial=Object.freeze({quantity:20,mode:'original',filter:'all',seq:5});
 export const stageLabels=Object.freeze({ready:'Cuadra',hold:'Revisar',repeat:'Copia'});
 export const modes=Object.freeze({
-  original:'La entrada aún no se suma al lote.',
-  posted:'Se volvió a conciliar el lote con una entrada nueva.',
+  original:'E-032 pendiente de registro.',
+  posted:'Entrada E-032 registrada.',
   replay:'Dos copias idénticas de E-032 cuentan una vez.',
   conflict:'E-032 tiene dos cantidades distintas. Se aislaron ambas.'
 });

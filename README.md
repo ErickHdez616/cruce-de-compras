@@ -1,27 +1,26 @@
 # Cruce de compras
 
-Desarrollé un laboratorio que ayuda a una persona de almacén y a otra de administración a responder la misma pregunta. ¿Cuánto de una factura tiene respaldo en lo pedido y en lo que ya entró al almacén?
+Una orden admitía 120 paquetes de etiquetas. Al almacén llegaron 80 y la primera factura ya ocupaba 60. La siguiente pedía 40. Diseñé el cruce para que quien revisa F-302 vea los 20 paquetes que faltan y pueda rastrear de dónde sale esa cifra.
 
-[**Abrir el lote interactivo**](https://erickhdez616.github.io/cruce-de-compras/) · [Contrato de la API y consultas SQL](API.md) · [Guía de revisión](REVISION.md)
+[Conciliar el lote](https://erickhdez616.github.io/cruce-de-compras/) · [Reglas de recepción](API.md) · [Guía de revisión](REVISION.md)
 
-![Facturas, evidencia por artículo y simulador de una entrega sobre el mismo lote](preview.jpg)
+![Detalle de F-302 con la orden, la entrada y la cantidad facturada](preview.jpg)
 
-## Un problema que se puede reproducir
+## El paquete que cambia la decisión
 
-La orden OC-421 incluye 120 paquetes de etiquetas. Han llegado 80, y la primera factura ya ocupa 60. F-302 pide otros 40 paquetes. A simple vista, el pedido alcanza. Si descuento las asignaciones anteriores, faltan 20.
+La factura incluye etiquetas y cinta de papel. Apliqué una regla de asignación completa. Si falta un artículo, los demás quedan disponibles para otras facturas.
 
-1. Mueve el control a **19** y pulsa **Sumar entrada**. Todavía falta un paquete. Una diferencia en un renglón detiene toda la factura.
-2. Cambia a **20** y vuelve a sumar. Se concilian los dos renglones y el neto que cuadra aumenta en 3,968.75 MXN.
-3. **Repetir folio** simula una copia idéntica. El saldo queda igual.
-4. **Cambiar cantidad con el mismo folio** agrega una versión incompatible. El lote se recalcula sin contar ninguna de las dos entradas y reaparece el faltante. Descarga la revisión en JSON para inspeccionar los datos.
+- Con **19** paquetes en E-032 quedan 39 de los 40 solicitados. La factura se mantiene en revisión.
+- Con **20**, los dos renglones cuadran. Se incorporan 3,968.75 MXN al neto conciliado.
+- Al reenviar E-032 se conserva el saldo. Si el mismo folio llega con otra cantidad, aparto ambas versiones y recalculo el lote.
 
-Cada botón representa un escenario alternativo. Cambiar la cantidad restaura el lote original antes de la siguiente prueba. La página pública funciona en memoria, sin claves ni solicitudes externas.
+La pantalla conserva los cambios en memoria. **Restaurar** devuelve el lote a las tres entradas originales. Al cambiar la cantidad, la nueva entrada queda pendiente de registro.
 
-## Resultados de mi simulación
+## Resultados del lote 016
 
-Armé tres órdenes ficticias con cinco artículos, tres entradas iniciales y trece registros de facturas, incluidos duplicados y colisiones. Todos los importes son netos antes de impuestos.
+Para medir el cruce generé tres órdenes, cinco artículos, tres entradas iniciales y trece registros de facturas. Los importes son netos antes de impuestos. Una conciliación identifica qué documentación está completa. La autorización de pago es un paso separado.
 
-| Escenario | Cuadran | Con diferencias | Copias de factura | Neto que cuadra en MXN |
+| Recepción | Cuadran | Con diferencias | Copias de factura | Neto que cuadra en MXN |
 | --- | ---: | ---: | ---: | ---: |
 | Inicial | 4 | 8 | 1 | 14,281.00 |
 | Recibir 19 paquetes | 4 | 8 | 1 | 14,281.00 |
@@ -29,51 +28,46 @@ Armé tres órdenes ficticias con cinco artículos, tres entradas iniciales y tr
 | Misma entrega repetida | 5 | 7 | 1 | 18,249.75 |
 | Dos cantidades con el mismo folio de entrada | 4 | 8 | 1 | 14,281.00 |
 
-**Un paquete desbloquea los dos renglones de F-302.** Al sumar 19 quedan libres 39 paquetes y 20 piezas de cinta. La factura pide 40 paquetes y cinco piezas. Al recibir 20, pasa completa y quedan libres cero paquetes y 15 piezas de cinta. El cambio de 3,968.75 MXN sale de 40 × 96.50 más 5 × 21.75.
+El cambio de 3,968.75 MXN corresponde a 40 × 96.50 por las etiquetas más 5 × 21.75 por la cinta. Antes de la entrada quedaban 20 piezas de cinta sin asignar. Después de registrar los 20 paquetes, el saldo libre es cero paquetes y 15 piezas de cinta.
 
-Los importes describen qué documentos pasan a revisión final. Sin pagos, ahorros supuestos, facturación fiscal o información de clientes. Desarrollé el ejercicio con asistencia de IA. Las reglas contables de la práctica son explícitas y el resultado no depende de un modelo.
+## Implementación
 
-## Qué construí
+Separé el cálculo de la interfaz y del registro de operaciones. El [motor](docs/engine.js) coteja clave, proveedor, unidad, moneda, cantidad y precio en centavos. Los folios idénticos se cuentan una vez. Dos contenidos distintos con el mismo folio quedan aislados para revisión.
 
-- **Interfaz de revisión.** Creé componentes reutilizables en React y generé la estructura HTML con `renderToStaticMarkup` en [src/render.js](src/render.js). Los filtros, saldos y cambios de escenario se ejecutan en JavaScript del navegador mediante [transiciones puras](docs/state.js) y [eventos de interfaz](docs/ui.js). El sitio no necesita cargar React para interactuar.
-- **Motor común.** [engine.js](docs/engine.js) valida el esquema, separa copias y colisiones, agrupa cantidades por artículo y exige coincidencia de precio en centavos. Los renglones de una factura se asignan juntos. Un documento en espera no ocupa saldos. Las asignaciones provisionales pueden cambiar al volver a calcular el lote.
-- **Servicio local.** La [API HTTP](api/server.js) usa una clave por petición y una versión por lote. La [bitácora SQLite](api/ledger.js) envuelve cada registro y sus decisiones en una sola transacción. Consultas [SQL](api/schema.sql) verifican saldos, netos y folios antes de confirmar.
-- **Separación de funciones.** La web pública y la API local comparten el motor y los ejemplos. La primera no se conecta a la segunda. La API existe para probar entradas reales por HTTP local con documentos sintéticos.
+La [plantilla](src/render.js) genera la página estática. Los [cambios de estado](docs/state.js) permiten seleccionar una factura, consultar su soporte por artículo y exportar el dictamen. La [API](api/server.js) es independiente del sitio público. La [bitácora](api/ledger.js) guarda cada operación y sus decisiones en una transacción. Las [consultas SQL](api/schema.sql) verifican saldos, netos y folios antes de confirmar. Trabajé con asistencia de IA. Las reglas de conciliación se ejecutan sin intervención de un modelo.
 
-## Repetir las pruebas
+## Verificación
 
-Desde la raíz del proyecto, con Node.js 22.14.0, se pueden ejecutar estas dos comprobaciones sin instalar paquetes. En esa versión, `node:sqlite` muestra un aviso experimental. El recorrido HTTP usa una base en memoria y un puerto local libre que se cierra al terminar.
+Usé Node.js 22.14.0. Los primeros dos comandos no requieren dependencias externas. El segundo abre un puerto de bucle local mientras dura el recorrido.
+
 
 ```sh
 node verify.js
 node api/walkthrough.js
 ```
 
-Para la suite completa hacen falta las dependencias de desarrollo. En una copia nueva instálalas una vez con el primer comando. Si ya están instaladas, basta con `npm test`.
+Para validar también los componentes de la interfaz, instala las dependencias de desarrollo y ejecuta el conjunto completo.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
 npm test
 ```
 
-La suite compara el HTML generado en memoria con el archivo incluido. Usa `npm run build` solo para regenerar `docs/index.html` al modificar la plantilla. `npm run verify` equivale a `node verify.js`.
 
-Para servir la página ya incluida con Python 3, usa `python -m http.server 8000 --bind 127.0.0.1 --directory docs` y abre `http://127.0.0.1:8000/`. Detén el servidor con Ctrl+C al terminar.
+La comprobación de la vista compara el HTML generado en memoria con el archivo incluido. Para actualizarlo después de modificar la plantilla, ejecuta `npm run build`.
 
 | Comprobación | Qué observé |
 | --- | --- |
-| 44 pruebas automatizadas | Las 40 originales y cuatro comprobaciones adicionales de filtros, contrato y concordancia de saldos |
-| 10,125 cruces contra un simulador de existencias | En [verify.js](verify.js) comparé dos facturas con fichas individuales para 15 entregas posibles, 15 cantidades por factura y tres precios de la segunda |
+| 44 comprobaciones automatizadas | Conciliación, estados de interfaz, contrato HTTP y saldos |
+| 10,125 cruces contra un recuento independiente | En [verify.js](verify.js) comparé dos facturas con fichas individuales para 15 entregas posibles, 15 cantidades por factura y tres precios de la segunda |
 | 160 combinaciones de cantidad y estado en la lógica de la vista | `project` comprueba el estado de F-302 y el total para 40 cantidades y cuatro estados |
-| 640 combinaciones con filtro y 4,160 selecciones | En [las pruebas de la vista](test/web.test.js) recorrí los cuatro filtros de cada combinación y seleccioné cada factura visible, sin abrir un navegador |
+| 640 combinaciones con filtro y 4,160 selecciones | En [la verificación de la vista](test/web.test.js) recorrí los cuatro filtros de cada combinación y seleccioné cada factura visible, sin abrir un navegador |
 | 500 reintentos de la misma petición | La primera petición añadió una fila. Los 500 reintentos devolvieron la misma secuencia sin añadir más filas |
 | Dos escrituras simultáneas con la misma versión | Una creó una entrada y la otra recibió 412 |
-| Fallo simulado al escribir las decisiones | La transacción volvió a la versión anterior y la misma clave se pudo reintentar |
+| Interrupción intencional al escribir las decisiones | La transacción volvió a la versión anterior y la misma clave se pudo reintentar |
 
-Los 500 reintentos usan otro lote limpio con una entrada de 40 paquetes y 10 piezas. En el [ejemplo manual y automático](API.md) entran solo 20 paquetes. El neto conciliado es el mismo. Las existencias libres son distintas y se verifican por separado.
-
-Al revisar la pantalla corregí una barra que se veía parcialmente llena cuando sobraban unidades. Ahora expresa la proporción cubierta de lo solicitado. La prueba usa 20 unidades libres frente a cinco solicitadas y debe mostrar cobertura completa.
+Los 500 reintentos usan otro lote limpio con una entrada de 40 paquetes y 10 piezas. En el [recorrido manual y automático](API.md) entran solo 20 paquetes. El neto conciliado es el mismo. Las existencias libres son distintas y se verifican por separado.
 
 ## English summary
 
-I built a three-way matching exercise for purchase orders, receipts and invoices. A reviewer can inspect five inventory balances, simulate a partial delivery, detect duplicate documents and download the evidence. I used React for static page generation, native JavaScript for interactions, and a separate local HTTP service with SQLite and explicit transaction checks. All records are synthetic. Results remain provisional and require human review.
+I built a three-way matching tool for purchase orders, receipts and invoices. Of 80 packs received, 60 were already allocated. Invoice F-302 called for another 40. The shortfall was 20 packs, and the invoice had to stay on hold until both lines were covered. A second receipt of 20 moved MXN 3,968.75 to the matched total. I generated the ledger behind these figures and included it with the code. Payment requires separate approval.

@@ -22,7 +22,7 @@ function evidence(row){
   const main=row.reasons[0];
   const mismatch=row.evidence.find(e=>e.requested>e.received-e.allocated);
   let title=reasons[main]||'Importe y cantidades conciliados.';
-  let step=nextStep[main]||'Falta el visto bueno de la persona responsable. Este ejercicio no autoriza pagos.';
+  let step=nextStep[main]||'La factura cuadra. Queda pendiente la autorización de pago.';
   switch(main){
     case 'RECEIPT_LIMIT':{
       const due=mismatch.requested-mismatch.received+mismatch.allocated;
@@ -41,22 +41,27 @@ function evidence(row){
   for(const item of row.evidence){
     const free=item.received-item.allocated;
     const amount=coverage(free,item.requested);
-    const wrap=el('article','line');
-    const header=el('div','lineHead');
-    header.append(el('b','',names[item.sku]+' · '+item.sku),el('span','',item.unit));
+    const wrap=el('details','line');wrap.open=body.childElementCount===0;
+    const header=el('summary','lineHead');
+    header.append(el('b','',names[item.sku]),el('span','partCode',item.sku+' · '+item.unit),el('span',amount.missing?'missing':'clear',amount.label));
     wrap.append(header);
     const numbers=el('div','fields');
-    for(const [k,v] of [['Pedido',item.qty],['Recibido',item.received],['Asignado',item.allocated],['Solicita',item.requested]]){
-      const pair=el('div');pair.append(el('small','',k),el('strong','',v));numbers.append(pair);
+    for(const [k,v,hint] of [
+      ['Orden',item.qty,'Pedido'],
+      ['Entrada',item.received,item.allocated+' asignados'],
+      ['Factura',item.requested,free+' disponibles']
+    ]){
+      const pair=el('div');
+      pair.append(el('small','',k),el('strong','',v),el('small','',hint));numbers.append(pair);
     }
     const track=el('div','tracks');
     const progress=el('progress',amount.missing?'short':'');
-    const legend=`${free} libres para ${item.requested} solicitados`;
+    const legend=`${amount.value} de ${item.requested} con respaldo`;
     progress.max=amount.max;progress.value=amount.value;
     progress.setAttribute('aria-label',legend);track.append(progress);
     const tail=el('div','lineFoot');
-    tail.append(el('small','',legend),el('small',amount.missing?'missing':'',amount.label));
-    wrap.append(numbers,track,tail,el('small','sources','Entradas · '+(item.receipts.join(' + ')||'ninguna')));
+    tail.append(el('small','',legend),el('small','sources','Entradas · '+(item.receipts.join(' + ')||'ninguna')));
+    wrap.append(numbers,track,tail);
     body.append(wrap);
   }
   if(!row.evidence.length){
@@ -68,6 +73,19 @@ function evidence(row){
 
 function render(){
   const v=project(state),n=v.totals;
+  const required=v.target.evidence[0].requested;
+  const missing=Math.max(0,required-v.available);
+  const booked=state.mode!=='original';
+  const subject=missing===1?'Falta 1':'Faltan '+missing;
+  text('dockTop',missing?subject:'Factura');
+  text('dockBottom',missing?(missing===1?'paquete':'paquetes'):'cubierta');
+  const info=missing?
+    'F-302 tiene '+v.available+' de los '+required+' paquetes de etiquetas.' :
+    'F-302 ya suma $'+fmt(v.target.doc.net)+' MXN al total conciliado.';
+  text('dockStatus',state.mode==='conflict'?'Dos cantidades para E-032. Ambas entradas quedaron fuera.':
+    booked?info:'F-302 pide '+required+' paquetes de etiquetas. Hay '+v.available+' disponibles.');
+  id('anden').dataset.status=!booked?'open':missing?'short':'ready';
+  text('dockAction',booked?'Deshacer entrada':'Registrar '+state.quantity+(state.quantity===1?' paquete':' paquetes'));
   for(const k of ['ready','hold','repeat'])text(k,n[k]);
   text('net','$'+fmt(n.cents.MXN||0));
   text('count',v.visible.length+' de '+n.invoices);
@@ -86,10 +104,15 @@ function render(){
   if(v.active)evidence(v.active);
   id('qty').value=state.quantity;
   text('selected',state.quantity);
+  const revised=state.quantity===1?2:state.quantity-1;
+  text('conflict',`Registrar E-032 con ${revised} ${revised===1?'paquete':'paquetes'}`);
   id('post').disabled=state.mode==='posted';
   id('replay').disabled=state.mode==='original'||state.mode==='replay';
   id('conflict').disabled=state.mode==='original'||state.mode==='conflict';
-  text('notice',modes[state.mode]+` F-302 queda con ${v.available} paquetes disponibles de los 40 requeridos.`);
+  const message=state.mode==='conflict'
+    ? `E-032 indicaba ${state.quantity} ${state.quantity===1?'paquete':'paquetes'}. La segunda versión indica ${revised}. Se excluyeron ambas versiones.`
+    : modes[state.mode];
+  text('notice',message+ (v.available>=40 ? ' F-302 queda conciliada.' : ` F-302 tiene respaldo para ${v.available} de 40 paquetes.`));
   for(const p of v.report.positions){
     const cells=id('p-'+p.po+'-'+p.sku).cells;
     [p.received,p.allocated,p.received-p.allocated].forEach((x,i)=>{cells[i+5].textContent=x;});
@@ -103,13 +126,25 @@ function act(type,value){
 }
 for(const [button,mode] of [['post','posted'],['replay','replay'],['conflict','conflict']])
   id(button).addEventListener('click',()=>act('mode',mode));
+const toggleMenu=expand=>id('navAction').setAttribute('aria-expanded',String(expand));
+id('navAction').onclick=()=>toggleMenu(id('navAction').getAttribute('aria-expanded')!=='true');
+id('sections').onclick=()=>toggleMenu(false);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&id('navAction').getAttribute('aria-expanded')==='true'){
+    toggleMenu(false);
+    id('navAction').focus();
+  }
+});
+document.addEventListener('click',e=>{if(!e.target.closest('.bar'))toggleMenu(false);});
+document.addEventListener('focusin',e=>{if(!e.target.closest('.bar'))toggleMenu(false);});
+id('dockAction').addEventListener('click',()=>state.mode==='original'?act('mode','posted'):act('quantity',state.quantity));
 id('reset').addEventListener('click',()=>act('reset'));
 id('qty').addEventListener('input',e=>act('quantity',Number(e.target.value)));
 document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>act('filter',b.dataset.filter)));
-document.querySelectorAll('[data-seq]').forEach(b=>b.addEventListener('click',()=>act('select',Number(b.dataset.seq))));
+document.querySelectorAll('[data-seq]').forEach(b=>b.addEventListener('click',()=>{act('select',Number(b.dataset.seq));if(matchMedia('(max-width: 999px)').matches){id('current').tabIndex=-1;id('current').focus({preventScroll:true});document.querySelector('.evidence').scrollIntoView({block:'start'});}else if(id('current').getBoundingClientRect().top<0){id('current').scrollIntoView({block:'nearest'});}}));
 id('download').addEventListener('click',()=>{
   const result=project(state);
-  const value={kind:'synthetic-demo',scenario:state,totals:result.totals,report:result.report};
+  const value={kind:'purchase-reconciliation',source:'generated-ledger',scenario:state,totals:result.totals,report:result.report};
   const file=new Blob([JSON.stringify(value,null,2)+'\n'],{type:'application/json'});
   const url=URL.createObjectURL(file);
   const anchor=el('a');anchor.href=url;anchor.download='revision-'+state.mode+'-'+state.quantity+'.json';
